@@ -6,6 +6,9 @@ import domain.exceptions.RepositoryException;
 import repository.Repository;
 import utils.StreamUtils;
 import utils.Tuple;
+import repository.FriendshipDbRepository ;
+import utils.paging.Page;
+import utils.paging.Pageable;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -19,6 +22,22 @@ public class FriendshipService {
     private final Repository<Tuple<Integer, Integer>, UserFriendShip> friendRepo;
     private final Repository<Integer, User> userRepo;
 
+    /**
+     * Retrieves a page of friends for a given user.
+     * @param userId the ID of the user
+     * @param pageNumber zero-based page index
+     * @param pageSize number of friends per page
+     * @return a {@link Page} of friends
+     * @throws IllegalArgumentException if {@code pageNumber < 0} or {@code pageSize <= 0}
+     * @throws UnsupportedOperationException if the configured repository does not support paging
+     */
+    public Page<User> getFriendsOnPage(int userId, int pageNumber, int pageSize) {
+        Pageable pageable = new Pageable(pageNumber, pageSize);
+        if (friendRepo instanceof FriendshipDbRepository dbRepo) {
+            return dbRepo.findFriendsOnPage(userId, pageable);
+        }
+        throw new UnsupportedOperationException("Paginarea este suportata doar pentru repository.type=DATABASE!");
+    }
     /**
      * Creates a FriendshipService backed by the given repositories.
      * @param friendRepo the friendship repository

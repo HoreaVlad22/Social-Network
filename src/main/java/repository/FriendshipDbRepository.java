@@ -4,6 +4,9 @@ import domain.entities.UserFriendShip;
 import domain.exceptions.RepositoryException;
 import domain.validator.Validator;
 import utils.Tuple;
+import domain.entities.User;
+import utils.paging.Page;
+import utils.paging.Pageable;
 
 import java.sql.*;
 import java.time.LocalDateTime;
@@ -19,6 +22,65 @@ public class FriendshipDbRepository implements Repository<Tuple<Integer, Integer
     private final String url;
     private final String username;
     private final String password;
+
+    /**
+     * Retrieves a paginated list of friends for a given user using a single SQL JOIN query.
+     * @param userId the ID of the user whose friends are queried
+     * @param pageable pagination parameters (page number and page size)
+     * @return a {@link Page} of friend {@link User} entities and total friend count
+     * @throws IllegalArgumentException if {@code userId} or {@code pageable} is null
+     * @throws RepositoryException if a database error occurs
+     */
+    public Page<User> findFriendsOnPage(Integer userId, Pageable pageable) {
+        if (userId == null || pageable == null) {
+            throw new IllegalArgumentException("User ID and Pageable cannot be null!");
+        }
+
+        List<User> friends = new ArrayList<>();
+        int totalCount = 0;
+
+        String countSql = "SELECT COUNT(*) FROM friendships WHERE id1 = ? OR id2 = ?";
+        String pageSql = "SELECT u.id, u.first_name, u.last_name, u.username, u.password " +
+                "FROM friendships f " +
+                "JOIN users u ON (u.id = f.id1 OR u.id = f.id2) " +
+                "WHERE (f.id1 = ? OR f.id2 = ?) AND u.id <> ? " +
+                "ORDER BY u.id LIMIT ? OFFSET ?";
+
+        try (Connection conn = getConnection()) {
+            try (PreparedStatement countPs = conn.prepareStatement(countSql)) {
+                countPs.setInt(1, userId);
+                countPs.setInt(2, userId);
+                try (ResultSet countRs = countPs.executeQuery()) {
+                    if (countRs.next()) {
+                        totalCount = countRs.getInt(1);
+                    }
+                }
+            }
+
+            try (PreparedStatement pagePs = conn.prepareStatement(pageSql)) {
+                pagePs.setInt(1, userId);
+                pagePs.setInt(2, userId);
+                pagePs.setInt(3, userId);
+                pagePs.setInt(4, pageable.getPageSize());
+                pagePs.setInt(5, pageable.getPageNumber() * pageable.getPageSize());
+
+                try (ResultSet rs = pagePs.executeQuery()) {
+                    while (rs.next()) {
+                        friends.add(new User(
+                                rs.getInt("id"),
+                                rs.getString("first_name"),
+                                rs.getString("last_name"),
+                                rs.getString("username"),
+                                rs.getString("password")
+                        ));
+                    }
+                }
+            }
+            return new Page<>(friends, totalCount);
+        } catch (SQLException e) {
+            throw translateSqlException(e, "findFriendsOnPage");
+        }
+    }
 
     /**
      * Creates a database repository for friendships.

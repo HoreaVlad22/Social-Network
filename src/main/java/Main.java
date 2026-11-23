@@ -1,9 +1,8 @@
 import domain.entities.User;
 import domain.entities.UserFriendShip;
-import domain.exceptions.ValidatorException;
+import domain.exceptions.RepositoryException;
 import domain.validator.FriendshipValidator;
 import domain.validator.UserValidator;
-import domain.validator.Validator;
 import repository.Repository;
 import repository.RepositoryFactory;
 import service.CommunityService;
@@ -12,31 +11,37 @@ import service.UserService;
 import ui.ConsoleUI;
 import utils.Tuple;
 
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.util.Properties;
+
 /**
  * Entry point of the Social Network application.
  */
 public class Main {
     public static void main(String[] args) {
-        RepositoryFactory factory = new RepositoryFactory("src/main/resources/config.properties");
+        String configPath = "src/main/resources/config.properties";
 
-        Validator<Integer, User> userValidator = new UserValidator().andThen(user -> {
-            StringBuilder errors = new StringBuilder();
-            if (user.getPassword() == null || user.getPassword().length() < 4) {
-                errors.append("Password must have at least 4 characters.\n");
+        try {
+            Properties props = new Properties();
+            try (FileInputStream fis = new FileInputStream(configPath)) {
+                props.load(fis);
             }
-            if (!errors.isEmpty()) {
-                throw new ValidatorException(errors.toString());
-            }
-        });
+            int pageSize = Integer.parseInt(props.getProperty("page.size", "2").trim());
 
-        Repository<Integer, User> userRepo = factory.createUserRepository(userValidator);
-        Repository<Tuple<Integer, Integer>, UserFriendShip> friendRepo = factory.createFriendshipRepository(new FriendshipValidator());
+            RepositoryFactory factory = new RepositoryFactory(configPath);
 
-        UserService userService = new UserService(userRepo);
-        FriendshipService friendshipService = new FriendshipService(friendRepo, userRepo);
-        CommunityService communityService = new CommunityService(userService, friendshipService);
+            Repository<Integer, User> userRepo = factory.createUserRepository(new UserValidator());
+            Repository<Tuple<Integer, Integer>, UserFriendShip> friendRepo = factory.createFriendshipRepository(new FriendshipValidator());
 
-        ConsoleUI ui = new ConsoleUI(userService, friendshipService, communityService);
-        ui.run();
+            UserService userService = new UserService(userRepo);
+            FriendshipService friendshipService = new FriendshipService(friendRepo, userRepo);
+            CommunityService communityService = new CommunityService(userService, friendshipService);
+
+            ConsoleUI ui = new ConsoleUI(userService, friendshipService, communityService, pageSize);
+            ui.run();
+        } catch (IOException | RepositoryException | IllegalArgumentException e) {
+            System.out.println("Eroare la pornire: " + e.getMessage());
+        }
     }
 }
